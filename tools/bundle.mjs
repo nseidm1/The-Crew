@@ -46,8 +46,9 @@ const PAGES = [
 const RUNNER = ['server.mjs', 'myfamilyoffice.sh', 'myfamilyoffice.ps1', 'myfamilyoffice.mjs', 'runner'];
 // WHAT A GATEWAY WILL NOT SERVE, so it must not be on the list a first install fetches from: any file called package.json (eth.limo
 // answers 502 for the name, on any site; the launcher writes the app's own), and a file whose name starts with a dot.
-// (found on the live site, 2026-11-30: package.json.txt is answered 502 too, so any name that BEGINS package.json counts)
-const UNSERVED = /(?:^|\/)(?:package(?:-lock)?\.json[^/]*|\.[^/]+)$/;
+// (found on the live site, 2026-11-30: package.json.txt is answered 502 too, so any name that BEGINS package.json counts;
+// and anything in a folder called bin is answered 404, though the pin holds it)
+const UNSERVED = /(?:^|\/)(?:package(?:-lock)?\.json[^/]*|\.[^/]+)$|(?:^|\/)bin\//;
 const NOT_PAGES = /^(?:runner\/|server\.mjs$|myfamilyoffice\.mjs$)/; // these run in Node on the customer's machine, not in a browser: the path rule is not about them
 const ABSOLUTE = [
   /(?:src|href)=["']\/(?!\/)/,
