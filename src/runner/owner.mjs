@@ -354,7 +354,17 @@ export function createOwner({ root, github, stateDir, onProduct = () => {} }) {
       for (const d of ['js', 'css', 'runner']) src = Math.max(src, await newest(path.join(root, d)));
       for (const e of await readdir(root))
         if (/\.(html|mjs|sh)$/.test(e)) src = Math.max(src, (await stat(path.join(root, e))).mtimeMs);
-      return { built: true, version: m.version, files: m.files.length + 1, at, stale: src > at };
+      // (The Swarm rides in the bundle and is not on this app's list: its version is read from its own, so that a bundle
+      // whose Swarm changed is not taken for the one already pinned)
+      let swarm = '';
+      try {
+        swarm = String(
+          JSON.parse(await readFile(path.join(root, '..', 'dist', 'TheSwarm', 'manifest.json'), 'utf8')).version || '',
+        );
+      } catch {
+        /* a bundle with no Swarm in it */
+      }
+      return { built: true, version: m.version, swarm, files: m.files.length + 1, at, stale: src > at };
     } catch {
       return { built: false };
     }
@@ -431,6 +441,7 @@ export function createOwner({ root, github, stateDir, onProduct = () => {} }) {
       last: o.last || null,
       ens: o.ens || '',
       ensLast: o.ensLast || null,
+      lastTry: o.lastTry || null,
     };
   };
   const unreached = (e) =>
@@ -563,6 +574,7 @@ export function createOwner({ root, github, stateDir, onProduct = () => {} }) {
       const last = {
         cid: String(j.IpfsHash),
         version: distNow.version,
+        swarm: distNow.swarm || '',
         files: list.length,
         bytes,
         at: Date.now(),
@@ -581,12 +593,31 @@ export function createOwner({ root, github, stateDir, onProduct = () => {} }) {
         }
       }
       o.last = last;
+      delete o.lastTry;
       await pinWrite(o);
       return last;
     } finally {
       pinning = false;
     }
   }
+
+  // A PUBLISH THAT DID NOT HAPPEN SAYS WHY, AND GOES ON SAYING IT. The page shows the reason once and a reload loses it, so the
+  // reason is kept beside the last pin (never the key) until a pin goes through.
+  const tried = async (fn) => {
+    try {
+      return await fn();
+    } catch (e) {
+      try {
+        if (!(await pinKey())) throw e; // (with no key nothing was tried, and there is no file of the owner's yet)
+        const o = await pinRead();
+        o.lastTry = { at: Date.now(), why: String((e && e.message) || e).slice(0, 400) };
+        await pinWrite(o);
+      } catch {
+        /* the reason still goes to the page */
+      }
+      throw e;
+    }
+  };
 
   // THE ENS RECORD. A new bundle is a new IPFS address, so the name has to be pointed at it: one transaction, setContenthash on the
   // name's resolver, which only the account that manages the name can send. NOTHING IS SIGNED HERE. This works out what is to be
@@ -712,19 +743,23 @@ export function createOwner({ root, github, stateDir, onProduct = () => {} }) {
       }
       if (route === '/pinata') return json(res, 200, await pinSet(body));
       if (route === '/pinata/forget') return json(res, 200, await pinForget());
-      if (route === '/pin') return json(res, 200, await pinBundle(body));
+      if (route === '/pin') return json(res, 200, await tried(() => pinBundle(body)));
       if (route === '/publish') {
         // ONE PRESS: build the bundle, pin what was just built, and hand the page what the wallet is to be asked to sign
         if (!(await pinKey())) throw fail('Give your Pinata key first.');
         if (body.reading) await addReading(body.reading);
         const r = await runNode([path.join(root, '..', 'tools', 'bundle.mjs')], 120000);
-        if (r.code !== 0)
+        if (r.code !== 0) {
+          await tried(() => {
+            throw fail('The bundle did not build: ' + r.out.trim().split('\n').pop().slice(0, 300));
+          }).catch(() => {});
           return json(res, 200, {
             ok: false,
             said: 'The bundle did not build: ' + r.out.trim().split('\n').pop().slice(0, 300),
             dist: await distInfo(),
           });
-        const last = await pinBundle({ stale: true });
+        }
+        const last = await tried(() => pinBundle({ stale: true }));
         const o = await pinRead();
         return json(res, 200, {
           ok: true,

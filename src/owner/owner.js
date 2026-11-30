@@ -1044,6 +1044,14 @@ function pinCard() {
           : null,
       ),
     ),
+    pinState.lastTry
+      ? h(
+          'p',
+          { class: 'o-facts', id: 'pin-try' },
+          h('span', { class: 'tag warn' }, 'The last try did not publish'),
+          h('span', null, when(pinState.lastTry.at) + ': ' + pinState.lastTry.why),
+        )
+      : null,
     last
       ? h(
           'div',
@@ -1063,7 +1071,7 @@ function pinCard() {
                 ' files' +
                 (last.again ? ' (Pinata already had it)' : ''),
             ),
-            last.version === dist.version
+            last.version === dist.version && (last.swarm || '') === (dist.swarm || '')
               ? h('span', { class: 'tag ok' }, 'The bundle that is built')
               : h('span', { class: 'tag warn' }, 'An older bundle'),
             pinState.ensLast && pinState.ensLast.cid === last.cid

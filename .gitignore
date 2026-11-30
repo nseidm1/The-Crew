@@ -3,6 +3,8 @@
 
 # The bundle: built by `npm run bundle`, never edited, never committed
 dist/
+dist.making-*/
+dist.was-*/
 
 # Dependencies (only the browser checks have one)
 node_modules/

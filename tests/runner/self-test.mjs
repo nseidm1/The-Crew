@@ -8167,6 +8167,12 @@ await withServer({ FO_MACHINE_ARCH: 'arm64' }, async () => {
           ),
         [gone.hasKey, after.error, pinata.calls],
       );
+      const s5 = await o('/state');
+      check(
+        'a pin carries the version of The Swarm it holds, a pin that went through leaves no failed try behind, and a try with no key is not kept as one',
+        s4.pin.lastTry === null && built.pin.swarm === (built.dist.swarm || '') && s5.pin.lastTry === null,
+        [s4.pin.lastTry, built.pin.swarm, built.dist.swarm, s5.pin.lastTry],
+      );
     });
     await pinata.close();
   }

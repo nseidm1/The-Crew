@@ -12,8 +12,8 @@
 //                      itself and its own one command beside it: the page works as the dashboard does, and what runs or
 //                      changes something opens "Start The Swarm on this machine"; once it is running there, the page carries
 //                      on with it. It is written by The Swarm's own tool (ui/snapshot.py) from a checkout of The Swarm beside
-//                      this one (or at SWARM=<folder>): WHAT THAT CHECKOUT HAS COMMITTED, whole, its published SwOAs with it,
-//                      so that what a person gets is what cloning The Swarm would give them (SWARM_WORKTREE=1: its files as
+//                      this one (or at SWARM=<folder>): WHAT THE DASHBOARD NEEDS TO RUN, as that checkout has it committed, its
+//                      published SwOAs with it; not its documentation or its checks (SWARM_WORKTREE=1: its files as
 //                      they are, to try a change). Where it cannot be taken (no such checkout, or what is committed there
 //                      could not be started from a site yet) the bundle is made WITHOUT it, its last line says why, and
 //                      the header's button to it is left off the pages: The Swarm never stops this app's own bundle.
@@ -24,14 +24,19 @@
 // (name.eth.limo/) and under a subpath (a gateway's /ipfs/<cid>/, github.io/Family-Office/).
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = path.join(REPO_ROOT, 'src');
-const OUT = process.env.FO_OUT ? path.resolve(process.env.FO_OUT) : path.join(REPO_ROOT, 'dist');
+const FINAL = process.env.FO_OUT ? path.resolve(process.env.FO_OUT) : path.join(REPO_ROOT, 'dist');
+// THE BUNDLE IS MADE BESIDE WHERE IT GOES, AND PUT THERE WHOLE. Two runs at once used to write the one folder: one saw the
+// other's .nojekyll, refused it as a file a gateway will not serve, and deleted the folder under both (found 2026-11-30:
+// the owner's Publish said "The bundle did not build: .nojekyll" while the tests were building too). Each run now has a
+// folder of its own, and the bundle that is there is replaced only by a finished one.
+const OUT = FINAL + '.making-' + process.pid;
 const PAGES = [
   'index.html',
   'start.html',
@@ -68,6 +73,16 @@ async function walk(dir) {
   return out;
 }
 
+// (what a run that was stopped half way left behind, once it is old enough not to be one that is under way)
+for (const name of await readdir(path.dirname(FINAL)).catch(() => [])) {
+  if (!name.startsWith(path.basename(FINAL) + '.making-') && !name.startsWith(path.basename(FINAL) + '.was-')) continue;
+  const old = path.join(path.dirname(FINAL), name);
+  const at = await stat(old).then(
+    (x) => x.mtimeMs,
+    () => Date.now(),
+  );
+  if (Date.now() - at > 10 * 60000) await rm(old, { recursive: true, force: true });
+}
 await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 for (const f of [...PAGES, ...RUNNER])
@@ -180,11 +195,13 @@ if (unserved.length) {
     'REFUSED: a gateway will not serve these, and an install would stop at them:\n  ' + unserved.join('\n  '),
   );
   await rm(OUT, { recursive: true, force: true });
+  await rm(FINAL, { recursive: true, force: true });
   process.exit(1);
 }
 if (bad.length) {
   console.error('REFUSED: root-absolute paths would break the site off its own root:\n  ' + bad.join('\n  '));
   await rm(OUT, { recursive: true, force: true });
+  await rm(FINAL, { recursive: true, force: true });
   process.exit(1);
 }
 for (const need of [
@@ -198,6 +215,7 @@ for (const need of [
 ])
   if (!list.some((f) => f.path === need)) {
     console.error('REFUSED: the bundle is missing ' + need);
+    await rm(OUT, { recursive: true, force: true });
     process.exit(1);
   }
 // the version is the content: the same files always give the same version, and so the same manifest and the same IPFS address
@@ -216,8 +234,13 @@ if (swarmAt) {
   await cp(swarmAt, path.join(OUT, 'TheSwarm'), { recursive: true });
   await rm(path.dirname(swarmAt), { recursive: true, force: true });
 }
+// finished: it takes the place of the bundle that was there, whole
+const WAS = FINAL + '.was-' + process.pid;
+await rename(FINAL, WAS).catch(() => {});
+await rename(OUT, FINAL);
+await rm(WAS, { recursive: true, force: true });
 console.log(
-  (process.env.FO_OUT ? OUT + '/: ' : 'dist/: ') +
+  (process.env.FO_OUT ? FINAL + '/: ' : 'dist/: ') +
     (list.length + 1) +
     ' files, ' +
     Math.round(bytes / 1024) +
