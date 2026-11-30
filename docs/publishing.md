@@ -61,6 +61,7 @@ if the site cannot be reached. State is in `~/.familyoffice/state`, apart from t
 ## The publisher's own values
 
 What a publisher sets belongs to them, not to the repository: whether plans are enforced, the lock's address, the access codes,
+whether a free trial is offered and for how long,
 the GitHub Client ID, the Remote switch, the landing page's readings. The source carries neutral values (plans not enforced, no
 lock, no codes, no Client ID). A publisher's own are kept in `.owner/`, which git never sees:
 
@@ -119,6 +120,17 @@ machine, and that the wallet holds a valid key on the lock, read through public 
 weeks so that a machine that is offline keeps its plan that long.
 
 It is a check on the customer's own machine. It stops casual copying, not someone who edits the app.
+
+**A free trial.** `trial: { tier: 'pro', days: 30 }` in `billing.js` puts one more button on the first screen for someone on
+Free: **Start 30-day free trial**. One press gives that tier on that machine for that many days, with no wallet, no code and
+no card. While it runs the strip says the plan, the day it ends and that it is the free trial, and keeps **Get Pro** beside
+it; a key bought in that time takes over. It can be started once on a machine: pressed again while it runs it changes
+nothing, and after it has ended no trial is offered and the strip says when it ended. Take the entry out, or set `days` to 0,
+and none is offered. A publisher's own `.owner/billing.js` made before this has no such entry, so it offers none until the
+line is added.
+
+What it cannot do, with no server: the trial is kept in the app's state folder on the customer's machine, so someone who
+deletes that state can start again. Like the rest of the check, it makes honest dealing easy; it is not a wall.
 
 ## The Android app
 

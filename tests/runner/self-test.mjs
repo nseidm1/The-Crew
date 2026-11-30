@@ -3265,6 +3265,58 @@ await withServer(
         cl.setup && cl.setup.done === true,
         cl.refused || (cl.setup && cl.setup.error),
       );
+      // the free trial: one press gives the paid tier on this machine for its days, once
+      const trialBefore = await plan();
+      check(
+        'on Free, a free trial is offered: its days, the plan it gives, and that none has been started here',
+        trialBefore.tier === 'free' &&
+          trialBefore.trial &&
+          trialBefore.trial.open === true &&
+          trialBefore.trial.days === 30 &&
+          trialBefore.trial.name === 'Pro' &&
+          trialBefore.trial.running === false &&
+          trialBefore.trial.until === null,
+        trialBefore.trial,
+      );
+      const trialOn = await (await post('/api/license/trial')).json();
+      check(
+        'starting it gives the paid plan for thirty days, with no wallet and no code, and says it comes through the trial',
+        trialOn.tier === 'pro' &&
+          trialOn.features.includes('managed_local') &&
+          trialOn.through === 'trial' &&
+          trialOn.trial.on === true &&
+          trialOn.trial.open === false &&
+          trialOn.wallet === null &&
+          Math.abs(trialOn.until - (Date.now() + 30 * 86400000)) < 60000,
+        trialOn,
+      );
+      const trialAgain = await (await post('/api/license/trial')).json();
+      check(
+        'pressed again while it runs, its days do not start again',
+        trialAgain.tier === 'pro' && trialAgain.until === trialOn.until,
+      );
+      const trialKept = JSON.parse(readFileSync(file, 'utf8'));
+      await post('/api/license/release');
+      check(
+        'forgetting the wallet does not forget that the trial was started',
+        JSON.parse(readFileSync(file, 'utf8')).trial.at === trialKept.trial.at && (await plan()).tier === 'pro',
+      );
+      writeFileSync(file, JSON.stringify({ ...trialKept, trial: { at: Date.now() - 31 * 86400000 } }));
+      const trialOver = await plan();
+      const trialTwice = await post('/api/license/trial');
+      check(
+        'when its days run out the machine is back on Free, no trial is offered again, and asking for one says when it ended',
+        trialOver.tier === 'free' &&
+          trialOver.trial.open === false &&
+          trialOver.trial.running === false &&
+          trialOver.trial.until < Date.now() &&
+          trialTwice.status === 400 &&
+          /ended on/.test((await trialTwice.json()).error) &&
+          (await plan()).tier === 'free',
+        trialOver.trial,
+      );
+      // (the rest of these checks are of a machine that has had no trial)
+      writeFileSync(file, JSON.stringify((({ trial, ...rest }) => rest)(JSON.parse(readFileSync(file, 'utf8')))));
       // access codes: a tier on this machine with no wallet and no payment
       const code = (c) => post('/api/license/code', { code: c });
       check('a code this version does not know is refused', (await code('NOT-A-CODE-1')).status === 400);

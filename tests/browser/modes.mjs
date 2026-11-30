@@ -944,6 +944,46 @@ await sleep(700);
   await q.locator('#mind-local').click();
   await q.screenshot({ path: path.join(OUT, '8-simple-free.png'), fullPage: true });
 
+  // ---- 8b. The free trial: one button on the strip, and what the strip says once it is started
+  const trialBtn = q.locator('#plan-strip #plan-trial');
+  const trialText = (await trialBtn.count()) ? await trialBtn.innerText() : '';
+  const stripBtns = await q.locator('#plan-strip button').allInnerTexts();
+  await q.locator('#plan-strip').screenshot({ path: path.join(OUT, '8b-strip-free-trial-offered.png') });
+  await trialBtn.click();
+  await q.locator('#plan-strip[data-plan="paid"]').waitFor({ timeout: 15000 });
+  await sleep(300);
+  const onTrial = await q.evaluate(() => {
+    const s = document.querySelector('#plan-strip');
+    return {
+      plan: s.dataset.plan,
+      text: s.innerText.replace(/\s+/g, ' '),
+      buttons: [...s.querySelectorAll('button')].map((b) => b.textContent),
+      local: (document.querySelector('#plan-mark-local') || {}).textContent || '',
+    };
+  });
+  const licTrial = await (await fetch(B + '/api/license')).json();
+  await q.locator('#plan-strip').screenshot({ path: path.join(OUT, '8b-strip-on-free-trial.png') });
+  check(
+    'billing on, Free: the strip offers a 30-day free trial between getting the plan and typing a code; pressed, the strip says the paid plan, until when, and that it is the free trial, keeps the way to get the plan, and offers no second trial; a mind on this computer is no longer marked as needing the plan',
+    trialText === 'Start 30-day free trial' &&
+      stripBtns.join('|') === 'Get Pro|Start 30-day free trial|I have a code' &&
+      onTrial.plan === 'paid' &&
+      /You are on Pro until .+, on the free trial\./.test(onTrial.text) &&
+      onTrial.buttons.join('|') === 'Get Pro|Your plan' &&
+      !/^Needs /.test(onTrial.local) &&
+      licTrial.tier === 'pro' &&
+      licTrial.through === 'trial' &&
+      !/\bnull\b|\bundefined\b/.test(onTrial.text),
+    [trialText, stripBtns, onTrial, licTrial.tier, licTrial.through],
+  );
+  // (what follows is of a machine that has had no trial)
+  fs.writeFileSync(
+    path.join(state2, 'license.json'),
+    JSON.stringify(
+      (({ trial, ...rest }) => rest)(JSON.parse(fs.readFileSync(path.join(state2, 'license.json'), 'utf8'))),
+    ),
+  );
+
   // ---- 9. The landing page: the workflow between the seats, and the four scenes
   const l = await c8.newPage();
   watch(l);

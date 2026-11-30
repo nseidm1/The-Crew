@@ -1144,14 +1144,18 @@ function paintPlanStrip() {
     );
   else if (onPaid(lic))
     el.replaceChildren(
-      h('span', { class: 'tag ok' }, lic.name),
-      h(
-        'span',
-        { class: 't' },
-        strip.said ? h('strong', { id: 'strip-said' }, strip.said) : null,
-        h('span', null, planSentence(lic)),
-      ),
-      btn('Your plan', () => plan(), 'plan-open'),
+      ...[
+        h('span', { class: 'tag ok' }, lic.name),
+        h(
+          'span',
+          { class: 't' },
+          strip.said ? h('strong', { id: 'strip-said' }, strip.said) : null,
+          h('span', null, planSentence(lic)),
+        ),
+        // (on the free trial, the way to keep the plan when it ends is here too)
+        lic.trial && lic.trial.on && offer && !strip.busy ? btn('Get ' + offer.name, getPro, 'plan-buy', true) : null,
+        btn('Your plan', () => plan(), 'plan-open'),
+      ].filter(Boolean),
     );
   else {
     // on Free: paying and typing a code both happen here, in place, and what they say is said here
@@ -1167,13 +1171,16 @@ function paintPlanStrip() {
       h('span', { class: 'tag ok' }, 'Free'),
       said(
         'You are on Free: your team runs on your own Claude Code',
-        offer
-          ? offer.name +
+        (lic.trial && !lic.trial.open && !lic.trial.running && lic.trial.until
+          ? 'Your free trial ended on ' + new Date(lic.trial.until).toLocaleDateString() + '. '
+          : '') +
+          (offer
+            ? offer.name +
               (cost ? ', ' + cost : '') +
               ', adds ' +
               offer.blurb.charAt(0).toLowerCase() +
               offer.blurb.slice(1)
-          : '',
+            : ''),
       ),
     ];
     const box = h('input', {
@@ -1217,6 +1224,10 @@ function paintPlanStrip() {
           ? []
           : [
               offer ? btn('Get ' + offer.name, getPro, 'plan-open', true) : null,
+              // THE FREE TRIAL: one press, no wallet and no code. Offered until one has been had on this machine
+              lic.trial && lic.trial.open
+                ? btn('Start ' + lic.trial.days + '-day free trial', startTrial, 'plan-trial')
+                : null,
               btn(
                 'I have a code',
                 () => {
@@ -1276,6 +1287,22 @@ async function getPro() {
   strip.busy = false;
   strip.noWallet = !!r.none;
   strip.said = r.ok ? (r.had ? 'That wallet already holds the plan.' : 'Paid.') : r.why;
+  await readLic();
+}
+// THE FREE TRIAL, started in place: the strip then says the plan it gives and until when.
+async function startTrial() {
+  if (strip.busy) return;
+  strip.busy = true;
+  strip.mode = '';
+  strip.said = 'Starting your free trial…';
+  paintPlanStrip();
+  try {
+    await runner.startTrial();
+    strip.said = '';
+  } catch (err) {
+    strip.said = String((err && err.message) || err);
+  }
+  strip.busy = false;
   await readLic();
 }
 // A CODE, typed in place. A wrong one says so and keeps what was typed.

@@ -771,6 +771,7 @@ export function createRunner({ root, port }) {
           if (route === '/api/license/code') return json(res, 200, await lic.redeem(String(b.code || '').slice(0, 80))); // an access code typed in (empty removes it)
           if (route === '/api/license/buy')
             return json(res, 200, await lic.quote(String(b.wallet || ''), String(b.referrer || ''))); // what the wallet would be asked to send: built here, sent by the wallet, never by this app
+          if (route === '/api/license/trial') return json(res, 200, await lic.startTrial()); // the free trial, started on this machine
           if (route === '/api/license/release') return json(res, 200, await lic.release()); // forget the wallet here
         } catch (e) {
           return json(res, e.status || 400, { error: String(e.message || e).slice(0, 240) });

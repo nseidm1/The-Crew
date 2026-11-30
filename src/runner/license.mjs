@@ -73,6 +73,18 @@ const grantOf = (got, b) => {
     ? { tier: e.tier, label: e.label || 'a code', until: until === Infinity ? null : until, referrer: e.referrer || '' }
     : null;
 };
+// THE FREE TRIAL (js/billing.js trial): is one offered, and is the one started on this machine still running
+const trialOffer = (b) => {
+  const t = b.trial;
+  return t && RANK[t.tier] && Number(t.days) > 0 ? { tier: t.tier, days: Math.round(Number(t.days)) } : null;
+};
+const trialOf = (got, b) => {
+  const o = trialOffer(b);
+  const at = got.trial && Number(got.trial.at);
+  if (!o || !(at > 0)) return null;
+  const until = at + o.days * 86400000;
+  return { tier: o.tier, until, running: Date.now() < until };
+};
 const GRACE = 14 * 86400000;
 
 let mid = null;
@@ -194,23 +206,54 @@ export function createLicense(stateDir) {
           stale: false,
           wallet: null,
           code: null,
+          trial: null,
         };
       const machine = await machineId();
       const got = await load();
       const grant = grantOf(got, plans);
-      const byCode = (base) =>
-        grant && RANK[grant.tier] > RANK[base.tier]
+      // the free trial: what is offered, whether this machine has started one, and until when
+      const offered = trialOffer(plans);
+      const tried = trialOf(got, plans);
+      const trial = offered
+        ? {
+            days: offered.days,
+            name: plans.tiers[offered.tier].name,
+            open: !tried, // (it can be started: none has been on this machine)
+            running: !!(tried && tried.running),
+            until: tried ? tried.until : null,
+            on: false, // (set below, where the trial is what gives the plan in force)
+          }
+        : null;
+      const byCode = (base) => {
+        const withCode =
+          grant && RANK[grant.tier] > RANK[base.tier]
+            ? {
+                ...base,
+                tier: grant.tier,
+                name: plans.tiers[grant.tier].name,
+                features: plans.tiers[grant.tier].features,
+                until: grant.until,
+                why: '',
+                stale: false,
+                code: { label: grant.label, until: grant.until },
+                through: 'code',
+              }
+            : { ...base, code: grant ? { label: grant.label, until: grant.until } : null };
+        // (the trial gives the plan only where nothing else gives as much: a wallet's key or a code comes first)
+        return tried && tried.running && RANK[tried.tier] > RANK[withCode.tier]
           ? {
-              ...base,
-              tier: grant.tier,
-              name: plans.tiers[grant.tier].name,
-              features: plans.tiers[grant.tier].features,
-              until: grant.until,
+              ...withCode,
+              tier: tried.tier,
+              name: plans.tiers[tried.tier].name,
+              features: plans.tiers[tried.tier].features,
+              until: tried.until,
               why: '',
               stale: false,
-              code: { label: grant.label, until: grant.until },
+              trial: { ...trial, on: true },
+              through: 'trial',
             }
-          : { ...base, code: grant ? { label: grant.label, until: grant.until } : null };
+          : { ...withCode, trial };
+      };
       const out = await (async () => {
         if (!got.signature) return free();
         const wallet = signerOf(got.message, got.signature, machine);
@@ -252,6 +295,7 @@ export function createLicense(stateDir) {
           until: seen.until,
           stale,
           wallet,
+          through: 'wallet', // (what gives the plan in force: the wallet's key, a code, or the free trial)
         };
       })();
       return byCode(out);
@@ -290,9 +334,26 @@ export function createLicense(stateDir) {
       tries = [];
       return api.state();
     },
+    // THE FREE TRIAL, started: once on this machine. Pressed again while it runs, nothing changes; after it has ended, it says so.
+    async startTrial() {
+      const plans = billing();
+      if (!enforced(plans)) throw new Error('Billing is not switched on, so everything is open already.');
+      const o = trialOffer(plans);
+      if (!o) throw new Error('No free trial is offered.');
+      const got = await load();
+      const had = trialOf(got, plans);
+      if (had && !had.running)
+        throw new Error('The free trial on this machine ended on ' + new Date(had.until).toLocaleDateString() + '.');
+      if (!had) {
+        got.trial = { at: Date.now() };
+        await save(got);
+      }
+      return api.state();
+    },
     async release() {
       const got = await load();
-      if (got.grant) await save({ grant: got.grant });
+      const keep = { ...(got.grant ? { grant: got.grant } : {}), ...(got.trial ? { trial: got.trial } : {}) };
+      if (Object.keys(keep).length) await save(keep);
       else await rm(file, { force: true });
       return api.state();
     }, // forget the wallet on this machine. The key in the wallet is untouched.

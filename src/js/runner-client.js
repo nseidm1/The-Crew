@@ -75,6 +75,7 @@ async function live(base = '') {
     bindWallet: (message, signature) => post('api/license/wallet', { message, signature }),
     recheck: () => post('api/license/recheck'),
     redeem: (code) => post('api/license/code', { code }),
+    startTrial: () => post('api/license/trial'),
     release: () => post('api/license/release'),
     buyPlan: (wallet, referrer) => post('api/license/buy', { wallet, referrer: referrer || '' }),
     githubCreate: (name, priv) => post('api/github/create', { name, private: priv }),

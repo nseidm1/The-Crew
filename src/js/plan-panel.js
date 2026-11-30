@@ -19,6 +19,8 @@ const day = (t) => new Date(t).toLocaleDateString();
 
 // is the plan in force a paid one? (false while billing is off: then nothing is being sold)
 export const onPaid = (lic) => !!lic && lic.enforce && lic.tier !== 'free';
+// on a paid plan BECAUSE THE WALLET HOLDS A KEY: a code or the free trial gives the plan too, and neither is a reason not to buy
+export const keyHeld = (lic) => onPaid(lic) && (lic.through === undefined || lic.through === 'wallet');
 // may this machine use the feature? While billing is off, or before the runner has answered, nothing is held back.
 export const planAllows = (lic, feature) => !lic || !lic.enforce || lic.features.includes(feature);
 // the plan in force, as the parts of one sentence
@@ -28,11 +30,13 @@ export function planSentence(lic) {
     'You are on ',
     h('strong', null, lic.name),
     lic.until ? ' until ' + day(lic.until) : '',
-    lic.code && lic.code.label
-      ? ', through the code "' + lic.code.label + '"'
-      : lic.wallet
-        ? ', with the wallet ' + short(lic.wallet)
-        : '',
+    lic.trial && lic.trial.on
+      ? ', on the free trial'
+      : lic.code && lic.code.label
+        ? ', through the code "' + lic.code.label + '"'
+        : lic.wallet
+          ? ', with the wallet ' + short(lic.wallet)
+          : '',
     '.',
     lic.why ? ' ' + lic.why[0].toUpperCase() + lic.why.slice(1) + '.' : '',
   ];
@@ -89,12 +93,12 @@ export async function buyWithWallet({ runner, say }) {
         await eth.request({ method: 'personal_sign', params: [hexOf(lic.message), addr] }),
       );
     }
-    if (onPaid(lic)) return { ok: true, had: true };
+    if (keyHeld(lic)) return { ok: true, had: true };
     say('Reading the price from the lock…');
     const quote = await runner.buyPlan(addr, referrer());
     if (quote.held) {
       for (let n = 0; n < 6; n++) {
-        if (onPaid(await runner.recheck())) return { ok: true, had: true };
+        if (keyHeld(await runner.recheck())) return { ok: true, had: true };
         await pause(1500);
       }
       return {
@@ -173,7 +177,7 @@ export async function buyWithWallet({ runner, say }) {
     }
     say('Paid. Reading your key from ' + quote.chain.name + '…');
     for (let n = 0; n < 10; n++) {
-      if (onPaid(await runner.recheck())) return { ok: true };
+      if (keyHeld(await runner.recheck())) return { ok: true };
       await pause(1500);
     }
     return {

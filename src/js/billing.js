@@ -33,6 +33,11 @@ export const BILLING = {
   // to a number of uses, or be taken back from a copy of the app that is never updated. So give each one an end date.
   codes: [
   ],
+  // A FREE TRIAL. One press on the first screen gives this tier on that machine for this many days, once: no wallet, no code, no
+  // card. It is kept on the customer's own machine with the rest of the plan's state, so what it cannot do, with no server, is stop
+  // someone who deletes that state from starting again; like the rest of this check, it is honest dealing made easy, not a wall.
+  // Take this entry out, or set days to 0, and no trial is offered.
+  trial: { tier: 'pro', days: 30 },
 };
 export const TIERS = Object.keys(BILLING.tiers);   // lowest first
 export const tierWith = (feature) => TIERS.find((t) => BILLING.tiers[t].features.includes(feature)) || TIERS[TIERS.length - 1];
