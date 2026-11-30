@@ -12,7 +12,11 @@
 //                      itself and its own one command beside it: the page works as the dashboard does, and what runs or
 //                      changes something opens "Start The Swarm on this machine"; once it is running there, the page carries
 //                      on with it. It is written by The Swarm's own tool (ui/snapshot.py) from a checkout of The Swarm beside
-//                      this one (or at SWARM=<folder>); with no such checkout the bundle is made without it and says so.
+//                      this one (or at SWARM=<folder>): WHAT THAT CHECKOUT HAS COMMITTED, whole, its published SwOAs with it,
+//                      so that what a person gets is what cloning The Swarm would give them (SWARM_WORKTREE=1: its files as
+//                      they are, to try a change). Where it cannot be taken (no such checkout, or what is committed there
+//                      could not be started from a site yet) the bundle is made WITHOUT it, its last line says why, and
+//                      the header's button to it is left off the pages: The Swarm never stops this app's own bundle.
 //                      FO_NO_SWARM=1 leaves it out. It is NOT on this manifest (it has its own, TheSwarm/manifest.json): this
 //                      app's launcher has no use for it, and this app's version does not change when a figure there does.
 // FO_OUT=<folder> writes the bundle there instead of dist/ (to try a bundle without touching the one that is there).
@@ -20,7 +24,8 @@
 // (name.eth.limo/) and under a subpath (a gateway's /ipfs/<cid>/, github.io/Family-Office/).
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -94,6 +99,62 @@ if (hasApp) {
   await cp(APK, path.join(OUT, 'android', 'familyoffice.apk'));
 }
 
+// THE SWARM'S DASHBOARD, AS IT STANDS NOW. Its own tool lays out what its checkout has committed, starts that dashboard on
+// this machine for a moment, takes the page and what the page reads, and writes the page, The Swarm's files with a list of
+// their own, and its launcher. It is made FIRST, into a folder of its own, and put into the bundle last (after the
+// manifest: see the top), because the pages have a button to it in their header and a bundle without it has no such
+// button. The same rules hold for it as for everything here: no root-absolute path in the page, so that it works under
+// any address, and no file a gateway will not serve.
+// A SWARM THAT CANNOT BE TAKEN NEVER STOPS THIS APP'S OWN BUNDLE: the bundle is made without it, and its last line says why.
+const SWARM = process.env.SWARM ? path.resolve(process.env.SWARM) : path.resolve(REPO_ROOT, '..', 'TheSwarm');
+const SNAPSHOT = path.join(SWARM, 'ui', 'snapshot.py');
+let swarm = 'no Swarm (no checkout of it beside this one)';
+let swarmAt = null;
+if (process.env.FO_NO_SWARM === '1') swarm = 'no Swarm (FO_NO_SWARM=1)';
+else if (
+  await stat(SNAPSHOT).then(
+    (s) => s.isFile(),
+    () => false,
+  )
+) {
+  const to = path.join(await mkdtemp(path.join(os.tmpdir(), 'fo-swarm-')), 'TheSwarm');
+  const made = spawnSync(
+    'python3',
+    [SNAPSHOT, to, '--root', SWARM, ...(process.env.SWARM_WORKTREE === '1' ? ['--worktree'] : [])],
+    { encoding: 'utf8', timeout: 300000 },
+  );
+  let why = '';
+  if (made.status !== 0)
+    why = String(made.stderr || made.stdout || made.error || 'no reason given')
+      .trim()
+      .split('\n')
+      .pop()
+      .slice(0, 160);
+  else {
+    const page = await readFile(path.join(to, 'index.html'), 'utf8');
+    const theirs = (await walk(to)).map((f) => path.relative(path.dirname(to), f).split(path.sep).join('/'));
+    if (page.split('\n').some((line) => ABSOLUTE.some((re) => re.test(line))))
+      why = 'its page reaches for root-absolute paths';
+    else if (theirs.some((f) => UNSERVED.test(f))) why = 'it holds a file a gateway will not serve';
+    else {
+      swarmAt = to;
+      swarm =
+        'The Swarm at TheSwarm/ (' +
+        theirs.length +
+        (process.env.SWARM_WORKTREE === '1' ? ' files, as they are in its folder)' : ' files, as it is committed)');
+    }
+  }
+  if (!swarmAt) {
+    swarm = 'WITHOUT The Swarm: ' + why;
+    await rm(path.dirname(to), { recursive: true, force: true });
+  }
+}
+if (!swarmAt) {
+  const home = path.join(OUT, 'index.html');
+  const page = await readFile(home, 'utf8');
+  await writeFile(home, page.replace(/^[ \t]*<a [^>]*data-swarm-link[^>]*>[^<]*<\/a>\n/m, ''));
+}
+
 const files = await walk(OUT);
 const bad = [];
 const list = [];
@@ -148,64 +209,10 @@ await writeFile(
 );
 await writeFile(path.join(OUT, '.nojekyll'), ''); // GitHub Pages: serve the folder as it is
 
-// THE SWARM'S DASHBOARD, AS IT STANDS NOW (after the manifest: see the top). Its own tool starts the dashboard on this
-// machine for a moment, takes the page and what the page reads, and writes the page, The Swarm's files with a list of
-// their own, and its launcher. The same rules hold for it as for everything here: no root-absolute path in the page, so
-// that it works under any address, and no file a gateway will not serve.
-const SWARM = process.env.SWARM ? path.resolve(process.env.SWARM) : path.resolve(REPO_ROOT, '..', 'TheSwarm');
-const SNAPSHOT = path.join(SWARM, 'ui', 'snapshot.py');
-let swarm = 'no Swarm dashboard (no checkout of The Swarm beside this one; SWARM=<folder> names one)';
-if (process.env.FO_NO_SWARM === '1') swarm = 'no Swarm dashboard (FO_NO_SWARM=1)';
-else if (
-  await stat(SNAPSHOT).then(
-    (s) => s.isFile(),
-    () => false,
-  )
-) {
-  const to = path.join(OUT, 'TheSwarm');
-  const made = spawnSync('python3', [SNAPSHOT, to, '--root', SWARM], { encoding: 'utf8', timeout: 300000 });
-  if (made.status !== 0) {
-    console.error(
-      'REFUSED: The Swarm is here (' +
-        SWARM +
-        ') and its dashboard could not be copied:\n  ' +
-        String(made.stderr || made.stdout || made.error || 'no reason given')
-          .trim()
-          .split('\n')
-          .slice(-3)
-          .join('\n  ') +
-        '\n(FO_NO_SWARM=1 makes the bundle without it.)',
-    );
-    await rm(OUT, { recursive: true, force: true });
-    process.exit(1);
-  }
-  const page = await readFile(path.join(to, 'index.html'), 'utf8');
-  const off = page.split('\n').filter((line) => ABSOLUTE.some((re) => re.test(line)));
-  if (off.length) {
-    console.error(
-      "REFUSED: The Swarm's dashboard reaches for root-absolute paths, which would break it off its own root:\n  " +
-        off
-          .slice(0, 5)
-          .map((l) => l.trim().slice(0, 100))
-          .join('\n  '),
-    );
-    await rm(OUT, { recursive: true, force: true });
-    process.exit(1);
-  }
-  const theirs = (await walk(to)).map((f) => path.relative(OUT, f).split(path.sep).join('/'));
-  const wont = theirs.filter((f) => UNSERVED.test(f));
-  if (wont.length) {
-    console.error(
-      "REFUSED: a gateway will not serve these of The Swarm's, and its install would stop at them:\n  " +
-        wont.join('\n  '),
-    );
-    await rm(OUT, { recursive: true, force: true });
-    process.exit(1);
-  }
-  swarm =
-    "The Swarm's dashboard as it stands now, at TheSwarm/ (" +
-    theirs.length +
-    ' files with its own list and launcher, not on this manifest)';
+// (The Swarm, made above, goes in now: after the manifest, which it is not on)
+if (swarmAt) {
+  await cp(swarmAt, path.join(OUT, 'TheSwarm'), { recursive: true });
+  await rm(path.dirname(swarmAt), { recursive: true, force: true });
 }
 console.log(
   (process.env.FO_OUT ? OUT + '/: ' : 'dist/: ') +
