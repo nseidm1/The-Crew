@@ -45,6 +45,7 @@ const PAGES = [
   'reset.html',
   'rsi.html',
   'promise.html',
+  'privacy', // (privacy/index.html: the privacy policy, at <the site>/privacy/)
   'css',
   'js',
 ];
